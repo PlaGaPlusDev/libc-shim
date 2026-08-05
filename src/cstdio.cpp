@@ -146,6 +146,7 @@ void shim::add_cstdio_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"__isthreaded", (void*) &bionic::io_isthreaded},
 
         {"fopen", IOREWRITE1(fopen)},
+        {"fopen64", IOREWRITE1(fopen)}, // same signature for us (host off_t is already 64-bit)
         {"fdopen", fdopen},
         {"freopen", IOREWRITE1(freopen)},
         {"freopen64", IOREWRITE1(freopen)}, // same signature for us
