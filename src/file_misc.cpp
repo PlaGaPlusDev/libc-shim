@@ -243,6 +243,7 @@ void shim::add_fcntl_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     list.insert(list.end(), {
 #if LIBC_SHIM_DEFINE_VARIADIC
         {"open", open},
+        {"open64", open}, // same signature for us (host off_t is already 64-bit)
         {"openat", openat},
 #else
         // TODO This is wrong
