@@ -30,6 +30,13 @@
 
 using namespace shim;
 
+static bool is_ipv4_mapped(const ::sockaddr_in6 *src) {
+    static const unsigned char prefix[12] = {
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff
+    };
+    return memcmp(src->sin6_addr.s6_addr, prefix, 12) == 0;
+}
+
 bionic::ai_flags bionic::from_host_ai_flags(int flags) {
     uint32_t ret = 0;
     if (flags & AI_PASSIVE)
@@ -130,13 +137,25 @@ void bionic::from_host(const ::sockaddr *in, bionic::sockaddr *out) {
             ((bionic::sockaddr_in *) out)->port = ((::sockaddr_in*) in)->sin_port;
             ((bionic::sockaddr_in *) out)->addr = ((::sockaddr_in*) in)->sin_addr.s_addr;
             break;
-        case AF_INET6:
-            out->family = (uint16_t) af_family::INET6;
-            ((bionic::sockaddr_in6 *) out)->port = ((::sockaddr_in6*) in)->sin6_port;
-            ((bionic::sockaddr_in6 *) out)->flow_info = ((::sockaddr_in6*) in)->sin6_flowinfo;
-            memcpy(((bionic::sockaddr_in6 *) out)->addr, ((::sockaddr_in6*) in)->sin6_addr.s6_addr, 16);
-            ((bionic::sockaddr_in6 *) out)->scope = ((::sockaddr_in6*) in)->sin6_scope_id;
+        case AF_INET6: {
+            auto src = (const ::sockaddr_in6*)in;
+            if (is_ipv4_mapped(src)) {
+                // NetherNet discovery / WebRTC replies can arrive as IPv4-mapped IPv6
+                // addresses on dual-stack sockets; expose them as plain IPv4.
+                auto dst = (bionic::sockaddr_in*)out;
+                dst->family = (uint16_t) af_family::INET;
+                dst->port = src->sin6_port;
+                memcpy(&dst->addr, src->sin6_addr.s6_addr + 12, 4);
+            } else {
+                auto dst = (bionic::sockaddr_in6*)out;
+                dst->family = (uint16_t) af_family::INET6;
+                dst->port = src->sin6_port;
+                dst->flow_info = src->sin6_flowinfo;
+                memcpy(dst->addr, src->sin6_addr.s6_addr, 16);
+                dst->scope = src->sin6_scope_id;
+            }
             break;
+        }
         default: handle_runtime_error("Unknown socket family when converting sockaddr from host %d", (int)in->sa_family);
     }
 }
@@ -183,7 +202,10 @@ size_t bionic::get_bionic_len(const ::sockaddr *in) {
     switch (in->sa_family) {
         case AF_UNIX: return sizeof(bionic::sockaddr_un);
         case AF_INET: return sizeof(bionic::sockaddr_in);
-        case AF_INET6: return sizeof(bionic::sockaddr_in6);
+        case AF_INET6:
+            if (is_ipv4_mapped((const ::sockaddr_in6*)in))
+                return sizeof(bionic::sockaddr_in);
+            return sizeof(bionic::sockaddr_in6);
         default: handle_runtime_error("Unknown socket family when converting sockaddr from host %d", (int)in->sa_family);
     }
 }
@@ -636,8 +658,14 @@ ssize_t shim::recvmsg(int sockfd, struct msghdr *data, int flags) {
     }
 
     auto val = ::recvmsg(sockfd, data, flags);
-    if(val > 0 && name) {
-        haddr.apply(name, &data->msg_namelen);
+    if(name) {
+        if(val >= 0) {
+            haddr.apply(name, &addrlen);
+            data->msg_namelen = addrlen;
+        } else {
+            data->msg_namelen = addrlen;
+        }
+        data->msg_name = name;
     }
     data->msg_controllen = 0;
     return val;
