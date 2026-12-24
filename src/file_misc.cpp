@@ -75,6 +75,21 @@ int shim::ioctl(int fd, bionic::ioctl_index cmd, void *arg) {
     switch (cmd) {
         case bionic::ioctl_index::FILE_NBIO:
             return ::ioctl(fd, FIONBIO, arg);
+        case bionic::ioctl_index::SOCKET_CGIF_FLAGS: {
+            auto buf = (bionic::ifreq *) arg;
+            ifreq r {};
+            strncpy(r.ifr_name, buf->name, 16);
+            r.ifr_name[15] = 0;
+            int ret = ::ioctl(fd, SIOCGIFFLAGS, &r);
+            if (ret < 0)
+                return ret;
+            // The flags share the union at offset 16 with sockaddr_in::sin_family.
+            static_assert(sizeof(r.ifr_flags) == sizeof(bionic::sockaddr::family));
+            memcpy(&buf->addr, &r.ifr_flags, sizeof(r.ifr_flags));
+            strncpy(buf->name, r.ifr_name, 16);
+            buf->name[15] = 0;
+            return ret;
+        }
         case bionic::ioctl_index::SOCKET_CGIFNETMASK: {
             auto buf = (bionic::ifreq *) arg;
             ifreq r {};

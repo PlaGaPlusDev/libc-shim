@@ -30,6 +30,7 @@ namespace shim {
             FILE_NBIO = 0x5421,
 
             SOCKET_CGIFCONF = 0x8912,
+            SOCKET_CGIF_FLAGS = 0x8913,
             SOCKET_CGIFNETMASK = 0x891b
         };
 
